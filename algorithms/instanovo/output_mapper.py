@@ -38,7 +38,13 @@ parser.add_argument(
 args = parser.parse_args()
 
 # Read predictions from output file
-output_data = pd.read_csv(args.output_path, keep_default_na=False, na_values=[""])
+output_data = pd.read_csv(
+    args.output_path,
+    usecols=["experiment_name", "spectrum_index", "predictions", "log_probs", "token_log_probs"],
+    dtype={"experiment_name": "string", "spectrum_index": "Int64"},
+    keep_default_na=False,
+    na_values=[""],
+)
 
 # Spectra without a prediction count as unanswered, leave them out
 output_data = output_data[output_data["predictions"].notnull()]
@@ -49,6 +55,11 @@ output_data["spectrum_id"] = (
     output_data["experiment_name"].astype(str) + ":" + output_data["spectrum_index"].astype(str)
 )
 
+if output_data[["experiment_name", "spectrum_index"]].isna().any().any():
+    raise ValueError("Missing experiment name or spectrum index")
+if output_data["spectrum_id"].duplicated().any():
+    raise ValueError("Duplicate spectrum_id in InstaNovo output")
+
 output_data["score"] = output_data["log_probs"].apply(np.exp)
 output_data = output_data.rename(columns={"predictions": "sequence", "token_log_probs": "aa_scores"})
 
@@ -57,7 +68,8 @@ output_data = output_data[["sequence", "score", "aa_scores", "spectrum_id"]]
 
 # Transform data to the common output format
 output_mapper = OutputMapper()
-output_data = output_mapper.format_output(output_data)
+if not output_data.empty:
+    output_data = output_mapper.format_output(output_data)
 
 # Save processed predictions to outputs.csv
 # (the expected name for the algorithm output file)
